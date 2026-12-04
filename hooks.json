@@ -1,0 +1,12 @@
+{
+  "read-aloud": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python ./scripts/read_aloud.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "muted": false,
+  "model": "gemini-3.8-flash-lite-tts",
+  "voice": "Kore",
+  "style": "natural, warm, clear, and conversational",
+  "max_chars": 900
+}
