@@ -2,7 +2,7 @@
   "name": "read-aloud",
   "displayName": "Read Aloud",
   "description": "Reads Antigravity responses out loud using Gemini 3.8 studio-quality voices via a native Stop lifecycle hook.",
-  "version": "1.0.0",
+  "version": "0.1.0-beta",
   "author": {
     "name": "Jason Peltier",
     "url": "https://github.com/jasonpeltier"
