@@ -4,6 +4,8 @@
 
 Read Aloud uses a native Antigravity `Stop` lifecycle hook, a lightweight Sidecar Control Panel, and Python's standard library (**zero `pip install` or `npm` packages required**) to read finished responses out loud with Gemini 3.8 studio voices (`gemini-3.8-flash-lite-tts` by default).
 
+![Read Aloud Sidecar Control Panel](assets/panel-screenshot.png)
+
 ## Features
 
 - **Sidecar Control Panel:** Toggle **Auto-Read ON/OFF** live, click **Stop** mid-sentence, click **Replay Last**, click **Test Voice**, and switch Gemini voices or response length right beside your chat.
