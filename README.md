@@ -1,15 +1,16 @@
 # Read Aloud for Google Antigravity
 
-> **Temporary Community Stopgap:** This is a lightweight open-source stopgap plugin that adds automatic text-to-speech to Antigravity replies until native read-aloud ships built into the app.
+> **Temporary Community Stopgap:** This is a lightweight open-source stopgap plugin that adds automatic text-to-speech and a native side-pane control panel to Antigravity until built-in read-aloud ships in the app.
 
-Read Aloud uses a native Antigravity `Stop` lifecycle hook and Python's standard library (**zero `pip install` packages required**) to read finished responses out loud with Gemini 3.8 studio voices (`gemini-3.8-flash-lite-tts` by default).
+Read Aloud uses a native Antigravity `Stop` lifecycle hook, a lightweight Sidecar Control Panel, and Python's standard library (**zero `pip install` or `npm` packages required**) to read finished responses out loud with Gemini 3.8 studio voices (`gemini-3.8-flash-lite-tts` by default).
 
 ## Features
 
-- **Zero external dependencies:** Uses built-in Python `urllib`, `winreg`/`winsound` (Windows), `afplay` (macOS), and `paplay`/`aplay`/`ffplay` (Linux).
-- **Non-blocking:** The hook spawns a detached audio worker and returns immediately (`< 0.3s`), so Antigravity never hangs waiting for speech playback.
+- **Sidecar Control Panel:** Toggle **Auto-Read ON/OFF** live, click **Stop** mid-sentence, click **Replay Last**, click **Test Voice**, and switch Gemini voices or response length right beside your chat.
+- **Zero external dependencies:** Uses built-in Python `urllib`, `http.server`, `winreg`/`winsound` (Windows), `afplay` (macOS), and `paplay`/`aplay`/`ffplay` (Linux).
+- **Non-blocking:** The `Stop` hook spawns a detached audio worker and returns immediately (`< 0.3s`), so Antigravity never hangs waiting for speech playback.
 - **Speech-friendly markdown cleanup:** Automatically skips fenced code blocks, raw URLs, file paths, and long tables, and trims cleanly at sentence boundaries after `max_chars`.
-- **Single active voice:** Starting a new reply automatically stops any previous playback so responses never talk over each other.
+- **Single active voice:** Starting a new reply or clicking **Stop** / muting immediately cancels prior playback so responses never talk over each other.
 - **Native plugin toggle:** Enable or disable it live from Antigravity's **Skills & Customizations** panel with no restart required.
 
 ## Installation
@@ -26,7 +27,7 @@ git clone https://github.com/jasonpeltier/antigravity-read-aloud.git "$env:USERP
 git clone https://github.com/jasonpeltier/antigravity-read-aloud.git ~/.gemini/config/plugins/read-aloud
 ```
 
-*(macOS/Linux note: If `python` is not mapped on your system and only `python3` exists, update `"command"` in `hooks.json` from `python ./scripts/read_aloud.py` to `python3 ./scripts/read_aloud.py`. On Linux, ensure `paplay`, `aplay`, or `ffplay` is installed.)*
+*(macOS/Linux note: If `python` is not mapped on your system and only `python3` exists, change `"command": "python"` to `"python3"` in `hooks.json` and `sidecars/controls/sidecar.json`. On Linux, ensure `paplay`, `aplay`, or `ffplay` is installed.)*
 
 ## Set Your `GEMINI_API_KEY`
 
@@ -50,13 +51,14 @@ export GEMINI_API_KEY="YOUR_KEY_HERE"
 python ~/.gemini/config/plugins/read-aloud/scripts/read_aloud.py --test "Read Aloud is installed and ready."
 ```
 
-## Configuration (`settings.json`)
+## Using the Control Panel & Settings
 
-Edit `~/.gemini/config/plugins/read-aloud/settings.json` (or ask Antigravity in chat):
+- **Side Pane Panel:** Click `+` in Antigravity's right-hand side pane and select **Read Aloud** (or click the sidecar pill in chat once enabled). Turning **Auto-Read Responses** off also silences any audio currently playing.
+- **Direct Config File (`settings.json`):** Edit `~/.gemini/config/plugins/read-aloud/settings.json` (or ask Antigravity in chat):
 
 | Option | Default | Description |
 |---|---|---|
-| `muted` | `false` | Pause voice playback while keeping the plugin enabled |
+| `muted` | `false` | Pause automatic voice playback while keeping the plugin enabled |
 | `model` | `"gemini-3.8-flash-lite-tts"` | `"gemini-3.8-flash-lite-tts"` (fast) or `"gemini-3.8-flash-tts"` (expressive) |
 | `voice` | `"Kore"` | Prebuilt Gemini voice (`Kore`, `Puck`, `Charon`, `Zephyr`, `Aoede`, `Fenrir`, `Leda`, `Orus`) |
 | `style` | `"natural, warm, clear, and conversational"` | Style direction passed in `speech_metadata` |
@@ -72,7 +74,7 @@ python scripts/read_aloud.py --test "Testing voice output"
 
 ## Privacy & Security
 
-- Your `GEMINI_API_KEY` is never written into plugin files or diagnostic logs.
+- Your `GEMINI_API_KEY` is never written into plugin files, API responses, or diagnostic logs.
 - Every TTS request sets `"store": false`.
 - Diagnostics are written locally only when needed to your OS temp directory (`agy_read_aloud.log`).
 
