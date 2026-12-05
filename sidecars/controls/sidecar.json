@@ -5,7 +5,7 @@
   ],
   "restart_policy": "always",
   "display_name": "Read Aloud",
-  "description": "Control panel to toggle Auto-Read on or off, scrub the audio timeline, play/pause, skip ±5s/±10s/±30s with hover previews, stop, replay, and choose your Gemini voice and model.",
+  "description": "Control panel for Auto-Read, timeline scrubbing and ±5s/±10s/±30s skip previews, Read Clipboard and last-reply section picking, Gemini voice/model settings, and local usage tracking.",
   "has_web_ui": true,
   "ui_config": {
     "display_name": "Read Aloud",

@@ -3,5 +3,6 @@
   "model": "gemini-3.8-flash-tts",
   "voice": "Kore",
   "style": "natural, warm, clear, and conversational",
-  "max_chars": 900
+  "max_chars": 900,
+  "billing_tier": "free"
 }

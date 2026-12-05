@@ -4,16 +4,36 @@
 
 Read Aloud uses a native Antigravity `Stop` lifecycle hook, a lightweight Sidecar Control Panel, and Python's standard library (**zero `pip install` or `npm` packages required**) to read finished responses out loud with Gemini 3.8 studio voices (`gemini-3.8-flash-tts` by default).
 
-![Read Aloud Sidecar Control Panel](assets/panel-screenshot.png)
+![Read Aloud Sidecar Control Panel](assets/panel-screenshot.png?v=3)
 
 ## Features
 
-- **Sidecar Control Panel:** Toggle **Auto-Read ON/OFF** live, scrub the interactive audio timeline, click **Play/Pause**, jump with **±5s / ±10s / ±30s** skip buttons (with live hover previews showing the exact target on the timeline), click **Stop**, **Replay**, or **Test**, and switch Gemini voices, models, or response length right beside your chat.
-- **Zero external dependencies:** Uses built-in Python `urllib`, `http.server`, `wave` (for instant offset seeking), `winreg`/`winsound` (Windows), `afplay` (macOS), and `paplay`/`aplay`/`ffplay` (Linux).
+- **Playback & Timeline:** Toggle **Auto-Read ON/OFF** live, scrub the interactive audio timeline (click/drag/keyboard), click **Play/Pause**, jump with **±5s / ±10s / ±30s** skip buttons (with live hover previews showing the exact target on the timeline), or click **Stop**, **Replay**, and **Test**.
+- **Read Text & Sections (Collapsible):** 1-click **Read Clipboard** after copying any snippet, a pasteable custom text box (**Read Text**), and an automatic **Sections from Last Reply** picker (headings/paragraphs + **Full Reply** with estimated duration) — works even when **Auto-Read** is OFF.
+- **Voice & Settings (Collapsible):** Choose your Gemini voice, TTS model (`gemini-3.8-flash-tts` default or `gemini-3.8-flash-lite-tts`), maximum spoken length, and delivery style cue.
+- **Usage & Account (Collapsible):** Tracks local requests, audio duration, tokens, and estimated USD spend from live Gemini API responses (`2026` & `2027` rates), includes a **Free / Paid** plan toggle, shows a live `429` rate-limit banner with reset countdown + 1-click model switch, and links directly to Google AI Studio Usage and Rate Limits.
+- **Zero external dependencies:** Uses built-in Python `urllib`, `http.server`, `wave` (for instant offset seeking), `ctypes` (Win32 clipboard), `winreg`/`winsound` (Windows), `afplay` (macOS), and `paplay`/`aplay`/`ffplay` (Linux).
 - **Non-blocking:** The `Stop` hook spawns a detached audio worker and returns immediately (`< 0.3s`), so Antigravity never hangs waiting for speech playback.
 - **Speech-friendly markdown cleanup:** Automatically skips fenced code blocks, raw URLs, file paths, and long tables, and trims cleanly at sentence boundaries after `max_chars`.
 - **Single active voice:** Starting a new reply or clicking **Stop** / muting immediately cancels prior playback so responses never talk over each other.
 - **Native plugin toggle:** Enable or disable it live from Antigravity's **Skills & Customizations** panel with no restart required.
+
+## Control Panel Cards
+
+### Read Text & Sections
+Read highlighted text straight from your clipboard (`Ctrl+C` → **Read Clipboard**), paste/edit custom text, or click any heading/paragraph from the last assistant reply:
+
+![Read Text & Sections Card](assets/panel-read-sections.png)
+
+### Voice & Settings
+Switch Gemini voices, TTS models, maximum spoken character cap, and natural-language delivery style cues live:
+
+![Voice & Settings Card](assets/panel-voice-settings.png)
+
+### Usage & Account
+Monitor daily Free Tier reply limits or Paid Tier estimated spend, inspect the last reply's token/audio breakdown, and jump to Google AI Studio:
+
+![Usage & Account Card](assets/panel-usage-account.png)
 
 ## Installation
 
@@ -65,6 +85,7 @@ python ~/.gemini/config/plugins/read-aloud/scripts/read_aloud.py --test "Read Al
 | `voice` | `"Kore"` | Prebuilt Gemini voice (`Kore`, `Puck`, `Charon`, `Zephyr`, `Aoede`, `Fenrir`, `Leda`, `Orus`) |
 | `style` | `"natural, warm, clear, and conversational"` | Style direction passed in `speech_metadata` |
 | `max_chars` | `900` | Maximum characters read aloud (`0` for unlimited) |
+| `billing_tier` | `"free"` | `"free"` (shows daily reply quota bar) or `"paid"` (shows estimated USD spend) |
 
 ## Useful CLI Commands
 
@@ -73,6 +94,7 @@ python scripts/read_aloud.py --stop
 python scripts/read_aloud.py --pause
 python scripts/read_aloud.py --seek 15
 python scripts/read_aloud.py --replay
+python scripts/read_aloud.py --speak-file clip.txt --force
 python scripts/read_aloud.py --test "Testing voice output"
 ```
 
@@ -80,6 +102,8 @@ python scripts/read_aloud.py --test "Testing voice output"
 
 - Your `GEMINI_API_KEY` is never written into plugin files, API responses, or diagnostic logs.
 - Every TTS request sets `"store": false`.
+- Local usage telemetry (`usage.json`) is stored strictly on your machine and git-ignored.
+- Your clipboard is only read on demand when you explicitly click **Read Clipboard**.
 - Diagnostics are written locally only when needed to your OS temp directory (`agy_read_aloud.log`).
 
 ## License

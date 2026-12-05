@@ -11,6 +11,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.parse import urlparse
 
@@ -429,6 +430,334 @@ HTML_PAGE = r"""<!doctype html>
     color: var(--teal);
     font-weight: 600;
   }
+  .rate-banner {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    background: rgba(245, 158, 11, 0.12);
+    color: var(--text);
+    font-size: 12px;
+  }
+  .rate-banner.visible { display: flex; }
+  .rate-banner strong { color: var(--amber); }
+  .rate-banner button {
+    padding: 5px 9px;
+    font-size: 11px;
+    white-space: nowrap;
+    border-color: rgba(245, 158, 11, 0.55);
+    color: var(--amber);
+  }
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .card-title {
+    font-size: 13px;
+    font-weight: 700;
+    margin: 0;
+  }
+  .card-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tier-switch {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  .tier-btn {
+    padding: 4px 8px;
+    font-size: 11px;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+  }
+  .tier-btn.active {
+    background: var(--teal);
+    color: #042f2e;
+  }
+  .btn-xs {
+    padding: 4px 8px;
+    font-size: 11px;
+    border-radius: 7px;
+  }
+  .usage-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .stat-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .stat-label {
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .stat-value {
+    font-size: 15px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-sub {
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .quota-bar {
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.2);
+    overflow: hidden;
+    margin-top: 3px;
+  }
+  .quota-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--teal);
+    border-radius: 999px;
+    transition: width 0.2s ease;
+  }
+  .quota-fill.warn { background: var(--amber); }
+  .quota-fill.full { background: var(--red); }
+  .model-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .model-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    font-variant-numeric: tabular-nums;
+  }
+  .model-row-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .limit-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    color: var(--amber);
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    white-space: nowrap;
+  }
+  .account-links {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .link-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--btn-bg);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 600;
+    transition: background 0.14s;
+  }
+  .link-btn:hover { background: var(--btn-hover); }
+  .usage-note {
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.35;
+  }
+  .card.collapsible {
+    padding: 0;
+    gap: 0;
+  }
+  summary.collapsible-header {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 14px;
+    user-select: none;
+  }
+  summary.collapsible-header::-webkit-details-marker { display: none; }
+  .collapsible-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .collapsible-meta .warn-text {
+    color: var(--amber);
+    font-weight: 600;
+  }
+  .chevron {
+    display: inline-block;
+    transition: transform 0.16s ease;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  details.collapsible:not([open]) .chevron {
+    transform: rotate(-90deg);
+  }
+  .collapsible-body {
+    padding: 12px 14px 14px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .usage-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .usage-toolbar-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .usage-section-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: -4px;
+  }
+  .last-req-box {
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 9px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+  }
+  .last-req-box strong { color: var(--text); }
+  .toast.warn { color: var(--amber); }
+  .selection-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .selection-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  textarea {
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.4;
+    resize: vertical;
+    min-height: 62px;
+  }
+  .text-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .text-meta {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .sections-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-height: 185px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+  .section-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+  }
+  .section-item:hover:not(:disabled) {
+    background: var(--btn-hover);
+    border-color: rgba(20, 184, 166, 0.55);
+  }
+  .section-item.full-item {
+    border-color: rgba(20, 184, 166, 0.45);
+    font-weight: 600;
+  }
+  .section-item.sub-item {
+    padding-left: 18px;
+    font-size: 11.5px;
+  }
+  .section-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .section-meta {
+    flex-shrink: 0;
+    font-size: 11px;
+    color: var(--teal);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  .empty-sections {
+    font-size: 11px;
+    color: var(--muted);
+    padding: 6px 2px;
+  }
 </style>
 </head>
 <body>
@@ -441,6 +770,11 @@ HTML_PAGE = r"""<!doctype html>
       <span id="statusPill" class="pill"><span class="dot"></span><span id="statusText">Loading...</span></span>
       <span id="keyPill" class="pill">Key check...</span>
     </div>
+  </div>
+
+  <div id="rateLimitBanner" class="rate-banner" role="status">
+    <div id="rateLimitText"></div>
+    <button id="switchModelBtn" type="button">Switch Model</button>
   </div>
 
   <div class="card">
@@ -470,12 +804,12 @@ HTML_PAGE = r"""<!doctype html>
         <div id="timelineThumb" class="timeline-thumb"></div>
       </div>
       <div class="skip-row">
-        <button class="skip-btn rewind" type="button" data-delta="-30" title="Rewind 30 seconds">-30s</button>
-        <button class="skip-btn rewind" type="button" data-delta="-10" title="Rewind 10 seconds">-10s</button>
-        <button class="skip-btn rewind" type="button" data-delta="-5" title="Rewind 5 seconds">-5s</button>
-        <button class="skip-btn forward" type="button" data-delta="5" title="Forward 5 seconds">+5s</button>
-        <button class="skip-btn forward" type="button" data-delta="10" title="Forward 10 seconds">+10s</button>
-        <button class="skip-btn forward" type="button" data-delta="30" title="Forward 30 seconds">+30s</button>
+        <button class="skip-btn rewind" type="button" data-delta="-30" aria-label="Rewind 30 seconds">-30s</button>
+        <button class="skip-btn rewind" type="button" data-delta="-10" aria-label="Rewind 10 seconds">-10s</button>
+        <button class="skip-btn rewind" type="button" data-delta="-5" aria-label="Rewind 5 seconds">-5s</button>
+        <button class="skip-btn forward" type="button" data-delta="5" aria-label="Forward 5 seconds">+5s</button>
+        <button class="skip-btn forward" type="button" data-delta="10" aria-label="Forward 10 seconds">+10s</button>
+        <button class="skip-btn forward" type="button" data-delta="30" aria-label="Forward 30 seconds">+30s</button>
       </div>
     </div>
 
@@ -487,41 +821,140 @@ HTML_PAGE = r"""<!doctype html>
     </div>
   </div>
 
-  <div class="card">
-    <div class="field">
-      <label for="voiceSelect">Voice</label>
-      <select id="voiceSelect">
-        __VOICE_OPTIONS__
-      </select>
-    </div>
-
-    <div class="field">
-      <label for="modelSelect">Gemini TTS Model</label>
-      <select id="modelSelect">
-        __MODEL_OPTIONS__
-      </select>
-    </div>
-
-    <div class="field">
-      <label for="maxCharsSelect">Maximum Spoken Length</label>
-      <select id="maxCharsSelect">
-        <option value="450">Short (~20 sec, 450 chars)</option>
-        <option value="900">Medium (~45 sec, 900 chars)</option>
-        <option value="1800">Long (~90 sec, 1800 chars)</option>
-        <option value="0">Unlimited (read full cleaned reply)</option>
-      </select>
-    </div>
-
-    <div class="field">
-      <div class="field-row">
-        <label for="styleInput">Delivery Style Cue</label>
+  <details id="readSelectionCard" class="card collapsible" open>
+    <summary class="collapsible-header">
+      <span class="card-title">Read Text &amp; Sections</span>
+      <span class="collapsible-meta">
+        <span id="selectionSummary">0 sections</span>
+        <span class="chevron" aria-hidden="true">&#9662;</span>
+      </span>
+    </summary>
+    <div class="collapsible-body">
+      <div class="selection-row">
+        <span class="selection-label">Clipboard or Custom Text</span>
+        <button id="readClipboardBtn" class="btn-xs primary" type="button">Read Clipboard</button>
       </div>
-      <div class="style-row">
-        <input id="styleInput" type="text" placeholder="natural, warm, clear, and conversational">
-        <button id="saveStyleBtn" type="button">Save</button>
+      <textarea id="customTextInput" rows="3" placeholder="Highlight any text + Ctrl+C and click Read Clipboard, or paste text here..."></textarea>
+      <div class="text-actions">
+        <button id="readCustomTextBtn" class="btn-xs" type="button">Read Text</button>
+        <button id="clearCustomTextBtn" class="btn-xs" type="button">Clear</button>
+        <span id="customTextMeta" class="text-meta">0 chars</span>
+      </div>
+
+      <div class="selection-row" style="margin-top: 2px;">
+        <span class="selection-label">Sections from Last Reply</span>
+        <button id="refreshSectionsBtn" class="btn-xs" type="button">Refresh</button>
+      </div>
+      <div id="sectionsList" class="sections-list">
+        <div class="empty-sections">No reply sections found yet &mdash; click Refresh or finish a chat reply.</div>
       </div>
     </div>
-  </div>
+  </details>
+
+  <details id="settingsCard" class="card collapsible">
+    <summary class="collapsible-header">
+      <span class="card-title">Voice &amp; Settings</span>
+      <span class="collapsible-meta">
+        <span id="settingsSummary">Kore &middot; Flash TTS</span>
+        <span class="chevron" aria-hidden="true">&#9662;</span>
+      </span>
+    </summary>
+    <div class="collapsible-body">
+      <div class="field">
+        <label for="voiceSelect">Voice</label>
+        <select id="voiceSelect">
+          __VOICE_OPTIONS__
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="modelSelect">Gemini TTS Model</label>
+        <select id="modelSelect">
+          __MODEL_OPTIONS__
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="maxCharsSelect">Maximum Spoken Length</label>
+        <select id="maxCharsSelect">
+          <option value="450">Short (~20 sec, 450 chars)</option>
+          <option value="900">Medium (~45 sec, 900 chars)</option>
+          <option value="1800">Long (~90 sec, 1800 chars)</option>
+          <option value="0">Unlimited (read full cleaned reply)</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <div class="field-row">
+          <label for="styleInput">Delivery Style Cue</label>
+        </div>
+        <div class="style-row">
+          <input id="styleInput" type="text" placeholder="natural, warm, clear, and conversational">
+          <button id="saveStyleBtn" type="button">Save</button>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <details id="usageCard" class="card collapsible">
+    <summary class="collapsible-header">
+      <span class="card-title">Usage &amp; Account</span>
+      <span class="collapsible-meta">
+        <span id="usageSummary">Today: 0 / 10</span>
+        <span class="chevron" aria-hidden="true">&#9662;</span>
+      </span>
+    </summary>
+    <div class="collapsible-body">
+      <div class="usage-toolbar">
+        <div class="usage-toolbar-left">
+          <span>My Gemini Plan</span>
+          <div class="tier-switch" role="group" aria-label="Billing tier">
+            <button id="tierFreeBtn" class="tier-btn" type="button" data-tier="free">Free</button>
+            <button id="tierPaidBtn" class="tier-btn" type="button" data-tier="paid">Paid</button>
+          </div>
+        </div>
+        <button id="resetUsageBtn" class="btn-xs" type="button">Reset</button>
+      </div>
+
+      <div class="usage-grid">
+        <div class="stat-box">
+          <span id="todayLabel" class="stat-label">Today &middot; Flash TTS</span>
+          <span id="todayValue" class="stat-value">0 / 10 replies</span>
+          <span id="todaySub1" class="stat-sub">Audio: 0s</span>
+          <span id="todaySub2" class="stat-sub">10 left today (Free Tier)</span>
+          <div id="todayQuotaBar" class="quota-bar"><div id="todayQuotaFill" class="quota-fill"></div></div>
+        </div>
+        <div class="stat-box">
+          <span id="monthLabel" class="stat-label">This Month &middot; Total</span>
+          <span id="monthValue" class="stat-value">0 replies</span>
+          <span id="monthSub1" class="stat-sub">Audio: 0s</span>
+          <span id="monthSub2" class="stat-sub">0 tokens ($0.00 Free)</span>
+        </div>
+      </div>
+
+      <div id="lastRequestBox" class="last-req-box">Last reply: None tracked yet &mdash; click Test or finish a reply</div>
+
+      <div class="usage-section-label">Today by Model (Read Aloud plugin)</div>
+      <div class="model-rows">
+        <div class="model-row">
+          <span>Flash TTS</span>
+          <span id="flashModelMeta" class="model-row-meta">0 / 10 today &middot; 0s audio</span>
+        </div>
+        <div class="model-row">
+          <span>Flash-Lite TTS</span>
+          <span id="flashLiteModelMeta" class="model-row-meta">0 / 10 today &middot; 0s audio</span>
+        </div>
+      </div>
+
+      <div class="usage-section-label">Full Gemini Account (all apps &amp; billing)</div>
+      <div class="account-links">
+        <a class="link-btn" href="https://aistudio.google.com/usage" target="_blank" rel="noopener noreferrer">AI Studio Usage &#8599;</a>
+        <a class="link-btn" href="https://ai.dev/rate-limit" target="_blank" rel="noopener noreferrer">Rate Limits &#8599;</a>
+      </div>
+
+      <div class="usage-note">Tracks Read Aloud calls from live Gemini API responses. Google's API key does not expose account-wide balance or other apps' usage &mdash; open AI Studio above for your full account.</div>
+    </div>
+  </details>
 
   <div class="footer-note">
     <span>Settings sync live with settings.json</span>
@@ -549,6 +982,37 @@ HTML_PAGE = r"""<!doctype html>
   const maxCharsSelect = document.getElementById("maxCharsSelect");
   const styleInput = document.getElementById("styleInput");
   const saveStyleBtn = document.getElementById("saveStyleBtn");
+  const readSelectionCard = document.getElementById("readSelectionCard");
+  const selectionSummaryEl = document.getElementById("selectionSummary");
+  const readClipboardBtn = document.getElementById("readClipboardBtn");
+  const customTextInput = document.getElementById("customTextInput");
+  const readCustomTextBtn = document.getElementById("readCustomTextBtn");
+  const clearCustomTextBtn = document.getElementById("clearCustomTextBtn");
+  const customTextMetaEl = document.getElementById("customTextMeta");
+  const refreshSectionsBtn = document.getElementById("refreshSectionsBtn");
+  const sectionsListEl = document.getElementById("sectionsList");
+  const settingsCard = document.getElementById("settingsCard");
+  const settingsSummaryEl = document.getElementById("settingsSummary");
+  const usageCard = document.getElementById("usageCard");
+  const usageSummaryEl = document.getElementById("usageSummary");
+  const rateLimitBanner = document.getElementById("rateLimitBanner");
+  const rateLimitText = document.getElementById("rateLimitText");
+  const switchModelBtn = document.getElementById("switchModelBtn");
+  const tierFreeBtn = document.getElementById("tierFreeBtn");
+  const tierPaidBtn = document.getElementById("tierPaidBtn");
+  const resetUsageBtn = document.getElementById("resetUsageBtn");
+  const todayLabelEl = document.getElementById("todayLabel");
+  const todayValueEl = document.getElementById("todayValue");
+  const todaySub1El = document.getElementById("todaySub1");
+  const todaySub2El = document.getElementById("todaySub2");
+  const todayQuotaBarEl = document.getElementById("todayQuotaBar");
+  const todayQuotaFillEl = document.getElementById("todayQuotaFill");
+  const monthValueEl = document.getElementById("monthValue");
+  const monthSub1El = document.getElementById("monthSub1");
+  const monthSub2El = document.getElementById("monthSub2");
+  const lastRequestBoxEl = document.getElementById("lastRequestBox");
+  const flashModelMetaEl = document.getElementById("flashModelMeta");
+  const flashLiteModelMetaEl = document.getElementById("flashLiteModelMeta");
   const statusPill = document.getElementById("statusPill");
   const statusText = document.getElementById("statusText");
   const keyPill = document.getElementById("keyPill");
@@ -562,6 +1026,8 @@ HTML_PAGE = r"""<!doctype html>
   let hoverTrackPos = null;
   let hoverDeltaSec = null;
   let seekLockUntil = 0;
+  let alternateModelTarget = "gemini-3.8-flash-lite-tts";
+  let lastSectionsSig = "";
 
   let playbackState = {
     status: "idle",
@@ -693,10 +1159,14 @@ HTML_PAGE = r"""<!doctype html>
     return new URL(endpoint, withSlash).toString();
   }
 
-  function showToast(msg) {
+  function showToast(msg, isWarn) {
     toastEl.textContent = msg;
+    toastEl.classList.toggle("warn", Boolean(isWarn));
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toastEl.textContent = ""; }, 2200);
+    toastTimer = setTimeout(() => {
+      toastEl.textContent = "";
+      toastEl.classList.remove("warn");
+    }, 2600);
   }
 
   function ensureOption(selectEl, value) {
@@ -711,19 +1181,228 @@ HTML_PAGE = r"""<!doctype html>
     selectEl.value = value;
   }
 
+  function formatDurationHuman(sec) {
+    const safe = Math.max(0, Math.round(Number(sec || 0)));
+    const h = Math.floor(safe / 3600);
+    const m = Math.floor((safe % 3600) / 60);
+    const s = safe % 60;
+    if (h > 0) return h + "h " + m + "m";
+    if (m > 0) return m + "m " + s + "s";
+    return s + "s";
+  }
+
+  function formatTokens(n) {
+    return Math.max(0, Math.round(Number(n || 0))).toLocaleString();
+  }
+
+  function formatCost(usd) {
+    const val = Number(usd || 0);
+    if (val <= 0) return "$0.00";
+    if (val < 0.01) return "$" + val.toFixed(3);
+    return "$" + val.toFixed(2);
+  }
+
+  function formatCountdown(sec) {
+    const s = Math.max(0, Math.round(Number(sec || 0)));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (h > 0) return h + "h " + m + "m";
+    if (m > 0) return m + "m";
+    return s + "s";
+  }
+
+  function shortModelName(modelKey) {
+    return modelKey === "gemini-3.8-flash-lite-tts" ? "Flash-Lite" : "Flash TTS";
+  }
+
+  function pluralReplies(n) {
+    const num = Number(n || 0);
+    return num + " " + (num === 1 ? "reply" : "replies");
+  }
+
+  function renderUsage(data) {
+    const s = data.settings || {};
+    const u = data.usage || {};
+    const activeModel = s.model || "gemini-3.8-flash-tts";
+    const activeShort = shortModelName(activeModel);
+    const tier = s.billing_tier === "paid" ? "paid" : "free";
+
+    tierFreeBtn.classList.toggle("active", tier === "free");
+    tierPaidBtn.classList.toggle("active", tier === "paid");
+
+    const rateLimits = u.rate_limits || {};
+    const activeLimit = rateLimits[activeModel];
+    if (activeLimit) {
+      alternateModelTarget = activeModel === "gemini-3.8-flash-lite-tts"
+        ? "gemini-3.8-flash-tts"
+        : "gemini-3.8-flash-lite-tts";
+      const altLabel = alternateModelTarget === "gemini-3.8-flash-lite-tts"
+        ? "Switch to Flash-Lite"
+        : "Switch to Flash TTS";
+      const limitDesc = activeLimit.daily_limit
+        ? activeLimit.daily_limit + " replies/day"
+        : (activeLimit.limit_text || "rate limit");
+      const resetPart = activeLimit.retry_in_sec != null
+        ? " \u00b7 resets in " + formatCountdown(activeLimit.retry_in_sec)
+        : "";
+      rateLimitText.innerHTML = "<strong>" + activeShort + " rate-limited</strong> (" + limitDesc + ")" + resetPart;
+      switchModelBtn.textContent = altLabel;
+      rateLimitBanner.classList.add("visible");
+    } else {
+      rateLimitBanner.classList.remove("visible");
+    }
+
+    const today = u.today || {};
+    const month = u.month || {};
+    const byModelToday = u.by_model_today || {};
+    const freeDefaults = u.free_tier_rpd_defaults || {};
+    const activeToday = byModelToday[activeModel] || {};
+    const activeTodayReqs = Number(activeToday.requests || 0);
+    const totalTodayReqs = Number(today.requests || 0);
+    const activeDailyCap = (activeLimit && activeLimit.daily_limit) || freeDefaults[activeModel] || 10;
+
+    if (tier === "free") {
+      const leftToday = activeLimit ? 0 : Math.max(0, activeDailyCap - activeTodayReqs);
+      todayLabelEl.textContent = "Today \u00b7 " + activeShort;
+      todayValueEl.textContent = activeTodayReqs + " / " + activeDailyCap + " replies";
+      todaySub1El.textContent = "Audio: " + formatDurationHuman(activeToday.audio_sec || 0);
+      todaySub2El.textContent = activeLimit
+        ? "Daily limit reached"
+        : leftToday + " left today (Free Tier)";
+      const pct = clamp((activeTodayReqs / Math.max(1, activeDailyCap)) * 100, 0, 100);
+      todayQuotaFillEl.style.width = (activeLimit ? 100 : pct) + "%";
+      todayQuotaFillEl.className = "quota-fill" + (pct >= 100 || activeLimit ? " full" : pct >= 70 ? " warn" : "");
+      todayQuotaBarEl.style.display = "block";
+
+      if (activeLimit) {
+        const cd = activeLimit.retry_in_sec != null ? " \u00b7 " + formatCountdown(activeLimit.retry_in_sec) : "";
+        usageSummaryEl.innerHTML = '<span class="warn-text">Rate-limited' + cd + "</span>";
+      } else {
+        usageSummaryEl.textContent = "Today: " + activeTodayReqs + " / " + activeDailyCap + " (" + activeShort + ")";
+      }
+    } else {
+      todayLabelEl.textContent = "Today \u00b7 Est. Spend";
+      todayValueEl.textContent = formatCost(today.cost_usd || 0);
+      todaySub1El.textContent = "Audio: " + formatDurationHuman(today.audio_sec || 0);
+      const todayTok = Number(today.input_tokens || 0) + Number(today.output_tokens || 0);
+      todaySub2El.textContent = pluralReplies(totalTodayReqs) + " \u00b7 " + formatTokens(todayTok) + " tokens";
+      todayQuotaBarEl.style.display = "none";
+
+      if (activeLimit) {
+        const cd = activeLimit.retry_in_sec != null ? " \u00b7 " + formatCountdown(activeLimit.retry_in_sec) : "";
+        usageSummaryEl.innerHTML = '<span class="warn-text">Rate-limited' + cd + "</span>";
+      } else {
+        usageSummaryEl.textContent = pluralReplies(totalTodayReqs) + " \u00b7 " + formatCost(today.cost_usd || 0);
+      }
+    }
+
+    const monthReqs = Number(month.requests || 0);
+    const monthTok = Number(month.input_tokens || 0) + Number(month.output_tokens || 0);
+    monthValueEl.textContent = tier === "paid"
+      ? formatCost(month.cost_usd || 0) + " est."
+      : pluralReplies(monthReqs);
+    monthSub1El.textContent = "Audio: " + formatDurationHuman(month.audio_sec || 0);
+    monthSub2El.textContent = tier === "paid"
+      ? pluralReplies(monthReqs) + " \u00b7 " + formatTokens(monthTok) + " tokens"
+      : formatTokens(monthTok) + " tokens ($0.00 Free)";
+
+    const last = u.last_request;
+    if (last) {
+      const lastTok = Number(last.input_tokens || 0) + Number(last.output_tokens || 0);
+      const lastCost = tier === "paid"
+        ? formatCost(last.cost_usd || 0)
+        : "Free (~" + formatCost(last.cost_usd || 0) + " paid)";
+      lastRequestBoxEl.innerHTML = "<strong>Last reply:</strong> " + shortModelName(last.model) + " \u00b7 " + formatDurationHuman(last.audio_sec || 0) + " audio \u00b7 " + formatTokens(lastTok) + " tokens (" + lastCost + ")";
+    } else {
+      lastRequestBoxEl.innerHTML = "<strong>Last reply:</strong> None tracked yet \u2014 click Test or finish a reply";
+    }
+
+    function renderModelRow(el, modelKey) {
+      const m = byModelToday[modelKey] || {};
+      const mReqs = Number(m.requests || 0);
+      const mAudio = formatDurationHuman(m.audio_sec || 0);
+      const rl = rateLimits[modelKey];
+      const cap = (rl && rl.daily_limit) || freeDefaults[modelKey] || 10;
+      const text = tier === "free"
+        ? mReqs + " / " + cap + " today \u00b7 " + mAudio + " audio"
+        : pluralReplies(mReqs) + " \u00b7 " + mAudio + " \u00b7 " + formatCost(m.cost_usd || 0);
+      if (rl) {
+        const badgeText = rl.retry_in_sec != null ? "Limited \u00b7 " + formatCountdown(rl.retry_in_sec) : "Limited";
+        el.innerHTML = text + ' <span class="limit-badge">' + badgeText + "</span>";
+      } else {
+        el.textContent = text;
+      }
+    }
+
+    renderModelRow(flashModelMetaEl, "gemini-3.8-flash-tts");
+    renderModelRow(flashLiteModelMetaEl, "gemini-3.8-flash-lite-tts");
+  }
+
+  function renderSections(data) {
+    const info = data.sections_info || {};
+    const sections = Array.isArray(info.sections) ? info.sections : [];
+    const subCount = sections.filter((s) => !s.is_full).length;
+    const summaryCount = subCount > 0 ? subCount : sections.length;
+    selectionSummaryEl.textContent = summaryCount + " " + (summaryCount === 1 ? "section" : "sections");
+
+    const sig = JSON.stringify(sections.map((s) => [s.index, s.title, s.est_sec, s.level, s.is_full]));
+    if (sig === lastSectionsSig) return;
+    lastSectionsSig = sig;
+
+    sectionsListEl.innerHTML = "";
+    if (sections.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty-sections";
+      empty.textContent = "No reply sections found yet \u2014 click Refresh or finish a chat reply.";
+      sectionsListEl.appendChild(empty);
+      return;
+    }
+
+    sections.forEach((sec) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "section-item" + (sec.is_full ? " full-item" : sec.level >= 3 ? " sub-item" : "");
+      btn.title = sec.title;
+
+      const titleSpan = document.createElement("span");
+      titleSpan.className = "section-title";
+      titleSpan.textContent = (!sec.is_full && sec.level >= 3 ? "\u21b3 " : "") + sec.title;
+
+      const metaSpan = document.createElement("span");
+      metaSpan.className = "section-meta";
+      metaSpan.textContent = "~" + formatDurationHuman(sec.est_sec || 0) + " \u25b6";
+
+      btn.appendChild(titleSpan);
+      btn.appendChild(metaSpan);
+      btn.addEventListener("click", async () => {
+        const res = await postAction("api/speak-section", { index: sec.index }, true);
+        if (res && !res._error) {
+          showToast("Reading: " + sec.title);
+          setTimeout(refreshStatus, 600);
+        }
+      });
+      sectionsListEl.appendChild(btn);
+    });
+  }
+
   function renderStatus(data) {
     const s = data.settings || {};
     const muted = Boolean(s.muted);
     autoReadToggle.checked = !muted;
 
-    voiceSelect.value = s.voice || "Kore";
-    modelSelect.value = s.model || "gemini-3.8-flash-tts";
+    const activeVoice = s.voice || "Kore";
+    const activeModel = s.model || "gemini-3.8-flash-tts";
+    voiceSelect.value = activeVoice;
+    modelSelect.value = activeModel;
+    settingsSummaryEl.textContent = activeVoice + " \u00b7 " + shortModelName(activeModel);
     ensureOption(maxCharsSelect, String(s.max_chars ?? 900));
     if (!editingStyle) {
       styleInput.value = s.style || "";
     }
 
     syncPlaybackFromPayload(data);
+    renderUsage(data);
+    renderSections(data);
 
     statusPill.className = "pill";
     if (data.speaking) {
@@ -751,17 +1430,25 @@ HTML_PAGE = r"""<!doctype html>
     } catch (e) {}
   }
 
-  async function postAction(endpoint, bodyObj) {
+  async function postAction(endpoint, bodyObj, surfaceErrors) {
     const opts = { method: "POST" };
     if (bodyObj !== undefined) {
       opts.headers = { "Content-Type": "application/json" };
       opts.body = JSON.stringify(bodyObj);
     }
     const res = await fetch(apiUrl(endpoint), opts);
-    if (res.ok) {
-      const data = await res.json();
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (e) {}
+    if (res.ok && data) {
       renderStatus(data);
       return data;
+    }
+    if (surfaceErrors) {
+      const msg = (data && data.error) ? data.error : ("Request failed (" + res.status + ")");
+      showToast(msg, true);
+      return { _error: msg };
     }
     return null;
   }
@@ -887,6 +1574,23 @@ HTML_PAGE = r"""<!doctype html>
     updateSettings({ style: styleInput.value.trim() }, "Style saved");
   });
 
+  switchModelBtn.addEventListener("click", () => {
+    updateSettings({ model: alternateModelTarget }, "Switched model");
+  });
+
+  tierFreeBtn.addEventListener("click", () => {
+    updateSettings({ billing_tier: "free" }, "Tier set to Free");
+  });
+
+  tierPaidBtn.addEventListener("click", () => {
+    updateSettings({ billing_tier: "paid" }, "Tier set to Paid");
+  });
+
+  resetUsageBtn.addEventListener("click", async () => {
+    await postAction("api/usage/reset", {});
+    showToast("Local usage reset");
+  });
+
   playPauseBtn.addEventListener("click", async () => {
     if (playbackState.status === "playing") {
       await postAction("api/pause");
@@ -917,6 +1621,67 @@ HTML_PAGE = r"""<!doctype html>
     setTimeout(refreshStatus, 400);
   });
 
+  function updateCustomTextMeta() {
+    const txt = customTextInput.value || "";
+    const chars = txt.trim().length;
+    if (chars === 0) {
+      customTextMetaEl.textContent = "0 chars";
+      return;
+    }
+    const words = txt.trim().split(/\s+/).length;
+    const estSec = Math.max(1, Math.round(words / 2.5));
+    customTextMetaEl.textContent = chars.toLocaleString() + " chars \u00b7 ~" + formatDurationHuman(estSec);
+  }
+
+  customTextInput.addEventListener("input", updateCustomTextMeta);
+
+  readClipboardBtn.addEventListener("click", async () => {
+    const res = await postAction("api/speak-clipboard", {}, true);
+    if (res && !res._error) {
+      showToast("Reading clipboard...");
+      setTimeout(refreshStatus, 600);
+    }
+  });
+
+  readCustomTextBtn.addEventListener("click", async () => {
+    const res = await postAction("api/speak", { text: customTextInput.value || "" }, true);
+    if (res && !res._error) {
+      showToast("Reading custom text...");
+      setTimeout(refreshStatus, 600);
+    }
+  });
+
+  clearCustomTextBtn.addEventListener("click", () => {
+    customTextInput.value = "";
+    updateCustomTextMeta();
+  });
+
+  refreshSectionsBtn.addEventListener("click", async () => {
+    const res = await postAction("api/sections/refresh", {}, true);
+    if (res && !res._error) {
+      showToast("Sections refreshed");
+    }
+  });
+
+  function initCollapsible(el, storageKey, defaultOpen) {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      el.open = saved === null ? Boolean(defaultOpen) : saved === "1";
+    } catch (e) {
+      el.open = Boolean(defaultOpen);
+    }
+    el.addEventListener("toggle", () => {
+      try {
+        localStorage.setItem(storageKey, el.open ? "1" : "0");
+      } catch (e) {}
+    });
+  }
+
+  initCollapsible(readSelectionCard, "agy_read_aloud_open_selection", true);
+  initCollapsible(settingsCard, "agy_read_aloud_open_settings", false);
+  initCollapsible(usageCard, "agy_read_aloud_open_usage", false);
+
+  updateCustomTextMeta();
   refreshStatus();
   setInterval(renderTimeline, 100);
   setInterval(refreshStatus, 1000);
@@ -992,6 +1757,24 @@ def _start_detached_playback(offset_sec: float, duration_sec: float, audio_mtime
     spawn_detached(["--seek", f"{clamped:.3f}"])
 
 
+def _spawn_manual_speech(raw_text: str) -> tuple[bool, str | None]:
+    """Clean manual/clipboard/section text and speak it detached even if muted."""
+    cleaned = read_aloud.clean_for_speech(raw_text or "", max_chars=0)[: read_aloud.MAX_MANUAL_CHARS].strip()
+    if not cleaned:
+        return False, "No readable text found."
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        prefix="agy_tts_manual_",
+        suffix=".txt",
+        delete=False,
+    ) as tf:
+        tf.write(cleaned)
+        tmp_txt = Path(tf.name)
+    spawn_detached(["--speak-file", str(tmp_txt), "--force"])
+    return True, None
+
+
 def build_status_payload() -> dict:
     """Assemble safe status payload without ever returning API secrets."""
     playback = read_aloud.get_playback_state()
@@ -999,6 +1782,8 @@ def build_status_payload() -> dict:
         "settings": read_aloud.load_settings(),
         "speaking": playback.get("status") == "playing",
         "playback": playback,
+        "usage": read_aloud.get_usage_summary(),
+        "sections_info": read_aloud.get_last_reply_sections(include_text=False),
         "has_last_audio": read_aloud.WAV_PATH.exists(),
         "api_key_configured": bool(read_aloud.get_api_key()),
     }
@@ -1087,7 +1872,15 @@ class SidecarHandler(BaseHTTPRequestHandler):
                 except (TypeError, ValueError):
                     pass
 
+            if patch.get("billing_tier") in ("free", "paid"):
+                current["billing_tier"] = patch["billing_tier"]
+
             write_settings_atomic(current)
+            self._send_json(HTTPStatus.OK, build_status_payload())
+            return
+
+        if route == "api/usage/reset" or route.endswith("/api/usage/reset"):
+            read_aloud.reset_usage()
             self._send_json(HTTPStatus.OK, build_status_payload())
             return
 
@@ -1185,6 +1978,54 @@ class SidecarHandler(BaseHTTPRequestHandler):
             text = str(body.get("text") or "Testing your Read Aloud voice settings.")
             spawn_detached(["--test", text[:400]])
             self._send_json(HTTPStatus.OK, {"ok": True})
+            return
+
+        if route == "api/speak" or route.endswith("/api/speak"):
+            body = self._read_json_body()
+            ok, err = _spawn_manual_speech(str(body.get("text") or ""))
+            if not ok:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": err or "No readable text found."})
+                return
+            self._send_json(HTTPStatus.OK, build_status_payload())
+            return
+
+        if route == "api/speak-clipboard" or route.endswith("/api/speak-clipboard"):
+            clip_text = read_aloud.read_clipboard_text()
+            if not clip_text or not clip_text.strip():
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": "Clipboard has no readable text. Copy some text (Ctrl+C) first."},
+                )
+                return
+            ok, err = _spawn_manual_speech(clip_text)
+            if not ok:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": err or "Clipboard has no readable text."})
+                return
+            self._send_json(HTTPStatus.OK, build_status_payload())
+            return
+
+        if route == "api/speak-section" or route.endswith("/api/speak-section"):
+            body = self._read_json_body()
+            idx = body.get("index")
+            if not isinstance(idx, int) or isinstance(idx, bool):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Missing section index."})
+                return
+            info = read_aloud.get_last_reply_sections(include_text=True)
+            sections = info.get("sections") or []
+            chosen = next((s for s in sections if s.get("index") == idx), None)
+            if chosen is None:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "Section not found."})
+                return
+            ok, err = _spawn_manual_speech(str(chosen.get("text") or ""))
+            if not ok:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": err or "Section has no readable text."})
+                return
+            self._send_json(HTTPStatus.OK, build_status_payload())
+            return
+
+        if route == "api/sections/refresh" or route.endswith("/api/sections/refresh"):
+            read_aloud.get_last_reply_sections(include_text=False, force_rescan=True)
+            self._send_json(HTTPStatus.OK, build_status_payload())
             return
 
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
