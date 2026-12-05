@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import ctypes
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -12,6 +11,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import time
 from urllib.parse import urlparse
 
 SIDECAR_DIR = Path(__file__).resolve().parent
@@ -200,8 +200,168 @@ HTML_PAGE = r"""<!doctype html>
   }
   .actions {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: repeat(4, 1fr);
     gap: 8px;
+  }
+  .timeline-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 2px;
+  }
+  .time-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    height: 18px;
+    line-height: 18px;
+  }
+  .timeline-track {
+    position: relative;
+    width: 100%;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    outline: none;
+  }
+  .timeline-track.disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .timeline-track:focus-visible .timeline-rail {
+    box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.45);
+  }
+  .timeline-rail {
+    position: relative;
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.24);
+    overflow: hidden;
+  }
+  .timeline-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0%;
+    background: var(--teal);
+    border-radius: 999px;
+  }
+  .timeline-preview-range {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0%;
+    width: 0%;
+    display: none;
+    pointer-events: none;
+    border-radius: 999px;
+  }
+  .timeline-preview-range.visible { display: block; }
+  .timeline-preview-range.rewind {
+    background: rgba(245, 158, 11, 0.45);
+    border: 1px solid rgba(245, 158, 11, 0.9);
+  }
+  .timeline-preview-range.forward {
+    background: rgba(56, 189, 248, 0.42);
+    border: 1px solid rgba(56, 189, 248, 0.9);
+  }
+  .timeline-preview-pin {
+    position: absolute;
+    top: 50%;
+    width: 4px;
+    height: 18px;
+    border-radius: 999px;
+    transform: translate(-50%, -50%);
+    display: none;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .timeline-preview-pin.visible { display: block; }
+  .timeline-preview-pin.rewind {
+    background: var(--amber);
+    box-shadow: 0 0 8px rgba(245, 158, 11, 0.75);
+  }
+  .timeline-preview-pin.forward {
+    background: #38bdf8;
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
+  }
+  .timeline-preview-pin.scrub {
+    background: var(--teal);
+    box-shadow: 0 0 8px rgba(20, 184, 166, 0.75);
+  }
+  .timeline-tooltip {
+    position: absolute;
+    bottom: 22px;
+    transform: translateX(-50%);
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+    display: none;
+    pointer-events: none;
+    z-index: 4;
+  }
+  .timeline-tooltip.visible { display: block; }
+  .timeline-tooltip.rewind { border-color: rgba(245, 158, 11, 0.7); color: var(--amber); }
+  .timeline-tooltip.forward { border-color: rgba(56, 189, 248, 0.7); color: #38bdf8; }
+  .timeline-tooltip.scrub { border-color: rgba(20, 184, 166, 0.7); color: var(--teal); }
+  .timeline-thumb {
+    position: absolute;
+    top: 50%;
+    left: 0%;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2px solid var(--teal);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 3;
+    transition: transform 0.1s ease;
+  }
+  .timeline-track:not(.disabled):hover .timeline-thumb,
+  .timeline-track.scrubbing .timeline-thumb {
+    transform: translate(-50%, -50%) scale(1.18);
+  }
+  .skip-row {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 5px;
+  }
+  .skip-btn {
+    padding: 5px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    border-radius: 7px;
+  }
+  .skip-btn.rewind:hover:not(:disabled),
+  .skip-btn.rewind:focus-visible:not(:disabled) {
+    border-color: rgba(245, 158, 11, 0.7);
+    color: var(--amber);
+    outline: none;
+  }
+  .skip-btn.forward:hover:not(:disabled),
+  .skip-btn.forward:focus-visible:not(:disabled) {
+    border-color: rgba(56, 189, 248, 0.7);
+    color: #38bdf8;
+    outline: none;
   }
   button {
     font: inherit;
@@ -295,10 +455,35 @@ HTML_PAGE = r"""<!doctype html>
       </label>
     </div>
 
+    <div class="timeline-block">
+      <div class="time-row">
+        <span id="currentTime">0:00</span>
+        <span id="durationTime">0:00</span>
+      </div>
+      <div id="timelineTrack" class="timeline-track disabled" role="slider" tabindex="0" aria-label="Audio playback timeline" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+        <div class="timeline-rail">
+          <div id="timelineFill" class="timeline-fill"></div>
+          <div id="timelinePreviewRange" class="timeline-preview-range"></div>
+        </div>
+        <div id="timelinePreviewPin" class="timeline-preview-pin"></div>
+        <div id="timelineTooltip" class="timeline-tooltip"></div>
+        <div id="timelineThumb" class="timeline-thumb"></div>
+      </div>
+      <div class="skip-row">
+        <button class="skip-btn rewind" type="button" data-delta="-30" title="Rewind 30 seconds">-30s</button>
+        <button class="skip-btn rewind" type="button" data-delta="-10" title="Rewind 10 seconds">-10s</button>
+        <button class="skip-btn rewind" type="button" data-delta="-5" title="Rewind 5 seconds">-5s</button>
+        <button class="skip-btn forward" type="button" data-delta="5" title="Forward 5 seconds">+5s</button>
+        <button class="skip-btn forward" type="button" data-delta="10" title="Forward 10 seconds">+10s</button>
+        <button class="skip-btn forward" type="button" data-delta="30" title="Forward 30 seconds">+30s</button>
+      </div>
+    </div>
+
     <div class="actions">
+      <button id="playPauseBtn" type="button">Play</button>
       <button id="stopBtn" class="stop" type="button">Stop</button>
-      <button id="replayBtn" type="button">Replay Last</button>
-      <button id="testBtn" class="primary" type="button">Test Voice</button>
+      <button id="replayBtn" type="button">Replay</button>
+      <button id="testBtn" class="primary" type="button">Test</button>
     </div>
   </div>
 
@@ -346,9 +531,19 @@ HTML_PAGE = r"""<!doctype html>
 
 <script>
   const autoReadToggle = document.getElementById("autoReadToggle");
+  const playPauseBtn = document.getElementById("playPauseBtn");
   const stopBtn = document.getElementById("stopBtn");
   const replayBtn = document.getElementById("replayBtn");
   const testBtn = document.getElementById("testBtn");
+  const timelineTrack = document.getElementById("timelineTrack");
+  const timelineFill = document.getElementById("timelineFill");
+  const timelineThumb = document.getElementById("timelineThumb");
+  const timelinePreviewRange = document.getElementById("timelinePreviewRange");
+  const timelinePreviewPin = document.getElementById("timelinePreviewPin");
+  const timelineTooltip = document.getElementById("timelineTooltip");
+  const currentTimeEl = document.getElementById("currentTime");
+  const durationTimeEl = document.getElementById("durationTime");
+  const skipButtons = Array.from(document.querySelectorAll(".skip-btn"));
   const voiceSelect = document.getElementById("voiceSelect");
   const modelSelect = document.getElementById("modelSelect");
   const maxCharsSelect = document.getElementById("maxCharsSelect");
@@ -361,6 +556,136 @@ HTML_PAGE = r"""<!doctype html>
 
   let editingStyle = false;
   let toastTimer = null;
+  let hasLastAudio = false;
+  let isScrubbing = false;
+  let scrubPos = 0;
+  let hoverTrackPos = null;
+  let hoverDeltaSec = null;
+  let seekLockUntil = 0;
+
+  let playbackState = {
+    status: "idle",
+    basePos: 0,
+    syncedAt: performance.now(),
+    duration: 0,
+    audioMtime: null,
+  };
+
+  function clamp(val, min, max) {
+    return Math.max(min, Math.min(max, val));
+  }
+
+  function formatTime(sec) {
+    const safe = Math.max(0, Math.floor(sec || 0));
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
+    return mins + ":" + String(secs).padStart(2, "0");
+  }
+
+  function formatDelta(delta) {
+    const rounded = Math.round(delta);
+    return (rounded > 0 ? "+" : "") + rounded + "s";
+  }
+
+  function getDisplayPosition() {
+    const dur = playbackState.duration || 0;
+    if (dur <= 0) return 0;
+    if (isScrubbing) return clamp(scrubPos, 0, dur);
+    if (playbackState.status === "playing") {
+      const elapsed = Math.max(0, (performance.now() - playbackState.syncedAt) / 1000);
+      return clamp(playbackState.basePos + elapsed, 0, dur);
+    }
+    return clamp(playbackState.basePos, 0, dur);
+  }
+
+  function syncPlaybackFromPayload(data) {
+    hasLastAudio = Boolean(data.has_last_audio);
+    const pb = data.playback || {};
+    const dur = Number(pb.duration_sec || 0);
+    const pos = clamp(Number(pb.position_sec || 0), 0, dur || 0);
+    const status = pb.status || (data.speaking ? "playing" : "idle");
+
+    if (!isScrubbing && performance.now() >= seekLockUntil) {
+      playbackState = {
+        status,
+        basePos: pos,
+        syncedAt: performance.now(),
+        duration: dur,
+        audioMtime: pb.audio_mtime ?? null,
+      };
+    }
+
+    const noAudio = !hasLastAudio || dur <= 0;
+    timelineTrack.classList.toggle("disabled", noAudio);
+    timelineTrack.setAttribute("aria-valuemax", String(Math.round(dur)));
+    playPauseBtn.disabled = noAudio;
+    replayBtn.disabled = !hasLastAudio;
+    skipButtons.forEach((btn) => { btn.disabled = noAudio; });
+
+    playPauseBtn.textContent = status === "playing" ? "Pause" : "Play";
+    renderTimeline();
+  }
+
+  function renderTimeline() {
+    const dur = playbackState.duration || 0;
+    const pos = getDisplayPosition();
+    const pct = dur > 0 ? clamp((pos / dur) * 100, 0, 100) : 0;
+
+    currentTimeEl.textContent = formatTime(pos);
+    durationTimeEl.textContent = formatTime(dur);
+    timelineFill.style.width = pct + "%";
+    timelineThumb.style.left = pct + "%";
+    timelineTrack.setAttribute("aria-valuenow", String(Math.round(pos)));
+
+    timelinePreviewRange.className = "timeline-preview-range";
+    timelinePreviewPin.className = "timeline-preview-pin";
+    timelineTooltip.className = "timeline-tooltip";
+
+    if (dur <= 0 || !hasLastAudio) return;
+
+    if (hoverDeltaSec !== null && !isScrubbing) {
+      const target = clamp(pos + hoverDeltaSec, 0, dur);
+      const targetPct = clamp((target / dur) * 100, 0, 100);
+      const dirClass = hoverDeltaSec < 0 ? "rewind" : "forward";
+      const minPct = Math.min(pct, targetPct);
+      const spanPct = Math.abs(targetPct - pct);
+      const deltaLabel = formatDelta(hoverDeltaSec);
+      const targetLabel = formatTime(target);
+
+      timelinePreviewRange.style.left = minPct + "%";
+      timelinePreviewRange.style.width = spanPct + "%";
+      timelinePreviewRange.classList.add("visible", dirClass);
+
+      timelinePreviewPin.style.left = targetPct + "%";
+      timelinePreviewPin.classList.add("visible", dirClass);
+
+      timelineTooltip.style.left = clamp(targetPct, 19, 81) + "%";
+      timelineTooltip.textContent = deltaLabel + " \u00b7 " + targetLabel;
+      timelineTooltip.classList.add("visible", dirClass);
+      return;
+    }
+
+    const trackTarget = isScrubbing ? scrubPos : hoverTrackPos;
+    if (trackTarget !== null) {
+      const target = clamp(trackTarget, 0, dur);
+      const targetPct = clamp((target / dur) * 100, 0, 100);
+      const targetLabel = formatTime(target);
+
+      timelinePreviewPin.style.left = targetPct + "%";
+      timelinePreviewPin.classList.add("visible", "scrub");
+
+      timelineTooltip.style.left = clamp(targetPct, 19, 81) + "%";
+      timelineTooltip.textContent = targetLabel;
+      timelineTooltip.classList.add("visible", "scrub");
+    }
+  }
+
+  function clientXToSec(clientX) {
+    const rect = timelineTrack.getBoundingClientRect();
+    if (!rect.width || playbackState.duration <= 0) return 0;
+    const ratio = clamp((clientX - rect.left) / rect.width, 0, 1);
+    return ratio * playbackState.duration;
+  }
 
   function apiUrl(endpoint) {
     const base = location.href.split("?")[0].split("#")[0];
@@ -398,10 +723,14 @@ HTML_PAGE = r"""<!doctype html>
       styleInput.value = s.style || "";
     }
 
+    syncPlaybackFromPayload(data);
+
     statusPill.className = "pill";
     if (data.speaking) {
       statusPill.classList.add("speaking");
       statusText.textContent = "Speaking...";
+    } else if (playbackState.status === "paused") {
+      statusText.textContent = "Paused";
     } else if (muted) {
       statusText.textContent = "Muted";
     } else {
@@ -411,8 +740,6 @@ HTML_PAGE = r"""<!doctype html>
 
     keyPill.className = "pill " + (data.api_key_configured ? "on" : "warn");
     keyPill.textContent = data.api_key_configured ? "API Key Ready" : "Missing GEMINI_API_KEY";
-
-    replayBtn.disabled = !data.has_last_audio;
   }
 
   async function refreshStatus() {
@@ -424,18 +751,116 @@ HTML_PAGE = r"""<!doctype html>
     } catch (e) {}
   }
 
-  async function updateSettings(patch, message) {
-    const res = await fetch(apiUrl("api/settings"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
+  async function postAction(endpoint, bodyObj) {
+    const opts = { method: "POST" };
+    if (bodyObj !== undefined) {
+      opts.headers = { "Content-Type": "application/json" };
+      opts.body = JSON.stringify(bodyObj);
+    }
+    const res = await fetch(apiUrl(endpoint), opts);
     if (res.ok) {
       const data = await res.json();
       renderStatus(data);
-      if (message) showToast(message);
+      return data;
     }
+    return null;
   }
+
+  async function seekTo(targetSec) {
+    if (!hasLastAudio || playbackState.duration <= 0) return;
+    const clamped = clamp(targetSec, 0, playbackState.duration);
+    seekLockUntil = performance.now() + 600;
+    playbackState.basePos = clamped;
+    playbackState.syncedAt = performance.now();
+    renderTimeline();
+    await postAction("api/seek", { position_sec: clamped });
+  }
+
+  async function updateSettings(patch, message) {
+    const data = await postAction("api/settings", patch);
+    if (data && message) showToast(message);
+  }
+
+  timelineTrack.addEventListener("pointerdown", (e) => {
+    if (!hasLastAudio || playbackState.duration <= 0) return;
+    isScrubbing = true;
+    timelineTrack.classList.add("scrubbing");
+    timelineTrack.setPointerCapture(e.pointerId);
+    scrubPos = clientXToSec(e.clientX);
+    renderTimeline();
+  });
+
+  timelineTrack.addEventListener("pointermove", (e) => {
+    if (!hasLastAudio || playbackState.duration <= 0) return;
+    const pos = clientXToSec(e.clientX);
+    if (isScrubbing) {
+      scrubPos = pos;
+    } else {
+      hoverTrackPos = pos;
+    }
+    renderTimeline();
+  });
+
+  function finishScrub(e) {
+    if (!isScrubbing) return;
+    isScrubbing = false;
+    timelineTrack.classList.remove("scrubbing");
+    if (timelineTrack.hasPointerCapture(e.pointerId)) {
+      timelineTrack.releasePointerCapture(e.pointerId);
+    }
+    const target = clientXToSec(e.clientX);
+    seekTo(target);
+  }
+
+  timelineTrack.addEventListener("pointerup", finishScrub);
+  timelineTrack.addEventListener("pointercancel", finishScrub);
+  timelineTrack.addEventListener("pointerleave", () => {
+    hoverTrackPos = null;
+    if (!isScrubbing) renderTimeline();
+  });
+
+  timelineTrack.addEventListener("keydown", (e) => {
+    if (!hasLastAudio || playbackState.duration <= 0) return;
+    const step = e.shiftKey ? 10 : 5;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      seekTo(getDisplayPosition() - step);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      seekTo(getDisplayPosition() + step);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      seekTo(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      seekTo(playbackState.duration);
+    }
+  });
+
+  skipButtons.forEach((btn) => {
+    const delta = Number(btn.dataset.delta || "0");
+    btn.addEventListener("mouseenter", () => {
+      hoverDeltaSec = delta;
+      renderTimeline();
+    });
+    btn.addEventListener("focus", () => {
+      hoverDeltaSec = delta;
+      renderTimeline();
+    });
+    btn.addEventListener("mouseleave", () => {
+      if (hoverDeltaSec === delta) hoverDeltaSec = null;
+      renderTimeline();
+    });
+    btn.addEventListener("blur", () => {
+      if (hoverDeltaSec === delta) hoverDeltaSec = null;
+      renderTimeline();
+    });
+    btn.addEventListener("click", () => {
+      if (!hasLastAudio || playbackState.duration <= 0) return;
+      const target = clamp(getDisplayPosition() + delta, 0, playbackState.duration);
+      seekTo(target);
+    });
+  });
 
   autoReadToggle.addEventListener("change", () => {
     const muted = !autoReadToggle.checked;
@@ -462,16 +887,24 @@ HTML_PAGE = r"""<!doctype html>
     updateSettings({ style: styleInput.value.trim() }, "Style saved");
   });
 
+  playPauseBtn.addEventListener("click", async () => {
+    if (playbackState.status === "playing") {
+      await postAction("api/pause");
+      showToast("Paused");
+    } else {
+      await postAction("api/play");
+      showToast("Playing");
+    }
+  });
+
   stopBtn.addEventListener("click", async () => {
-    await fetch(apiUrl("api/stop"), { method: "POST" });
+    await postAction("api/stop");
     showToast("Playback stopped");
-    refreshStatus();
   });
 
   replayBtn.addEventListener("click", async () => {
-    const res = await fetch(apiUrl("api/replay"), { method: "POST" });
-    showToast(res.ok ? "Replaying last reply" : "No audio recorded yet");
-    setTimeout(refreshStatus, 250);
+    const data = await postAction("api/replay");
+    showToast(data ? "Replaying last reply" : "No audio recorded yet");
   });
 
   testBtn.addEventListener("click", async () => {
@@ -485,7 +918,8 @@ HTML_PAGE = r"""<!doctype html>
   });
 
   refreshStatus();
-  setInterval(refreshStatus, 1500);
+  setInterval(renderTimeline, 100);
+  setInterval(refreshStatus, 1000);
 </script>
 </body>
 </html>
@@ -505,43 +939,13 @@ def _build_html() -> str:
 
 
 def is_pid_alive(pid: int) -> bool:
-    """Check whether pid is alive without spawning a subprocess."""
-    if pid <= 0:
-        return False
-    if sys.platform == "win32":
-        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-        STILL_ACTIVE = 259
-        handle = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-        if not handle:
-            return False
-        try:
-            exit_code = ctypes.c_ulong()
-            if ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
-                return exit_code.value == STILL_ACTIVE
-            return False
-        finally:
-            ctypes.windll.kernel32.CloseHandle(handle)
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
+    """Delegate process liveness check to read_aloud."""
+    return read_aloud.is_pid_alive(pid)
 
 
 def is_speaking() -> bool:
     """Return True if an active Read Aloud playback worker is running."""
-    if not read_aloud.PID_PATH.exists():
-        return False
-    try:
-        pid_str = read_aloud.PID_PATH.read_text(encoding="utf-8").strip()
-        if not pid_str.isdigit():
-            return False
-        alive = is_pid_alive(int(pid_str))
-        if not alive:
-            read_aloud.PID_PATH.unlink(missing_ok=True)
-        return alive
-    except OSError:
-        return False
+    return read_aloud.get_playback_state().get("status") == "playing"
 
 
 def write_settings_atomic(settings: dict) -> None:
@@ -571,11 +975,30 @@ def spawn_detached(args: list[str]) -> None:
     subprocess.Popen(cmd, **popen_kwargs)
 
 
+def _start_detached_playback(offset_sec: float, duration_sec: float, audio_mtime: float | None) -> None:
+    """Stop any active speaker, record optimistic playing state, and spawn detached worker."""
+    read_aloud.stop_previous_playback(reset_state=False)
+    clamped = round(max(0.0, min(float(offset_sec), float(duration_sec))), 3)
+    read_aloud.write_playback_state(
+        {
+            "status": "playing",
+            "pid": None,
+            "offset_sec": clamped,
+            "started_at": time.time(),
+            "duration_sec": round(float(duration_sec), 3),
+            "audio_mtime": audio_mtime,
+        }
+    )
+    spawn_detached(["--seek", f"{clamped:.3f}"])
+
+
 def build_status_payload() -> dict:
     """Assemble safe status payload without ever returning API secrets."""
+    playback = read_aloud.get_playback_state()
     return {
         "settings": read_aloud.load_settings(),
-        "speaking": is_speaking(),
+        "speaking": playback.get("status") == "playing",
+        "playback": playback,
         "has_last_audio": read_aloud.WAV_PATH.exists(),
         "api_key_configured": bool(read_aloud.get_api_key()),
     }
@@ -643,7 +1066,7 @@ class SidecarHandler(BaseHTTPRequestHandler):
             if "muted" in patch and isinstance(patch["muted"], bool):
                 current["muted"] = patch["muted"]
                 if patch["muted"]:
-                    read_aloud.stop_previous_playback()
+                    read_aloud.stop_previous_playback(reset_state=True)
 
             if "model" in patch and isinstance(patch["model"], str) and patch["model"].strip():
                 current["model"] = patch["model"].strip()
@@ -669,16 +1092,92 @@ class SidecarHandler(BaseHTTPRequestHandler):
             return
 
         if route == "api/stop" or route.endswith("/api/stop"):
-            read_aloud.stop_previous_playback()
-            self._send_json(HTTPStatus.OK, {"ok": True})
+            read_aloud.stop_previous_playback(reset_state=True)
+            self._send_json(HTTPStatus.OK, build_status_payload())
+            return
+
+        if route == "api/pause" or route.endswith("/api/pause"):
+            read_aloud.pause_playback()
+            self._send_json(HTTPStatus.OK, build_status_payload())
+            return
+
+        if route == "api/play" or route.endswith("/api/play"):
+            if not read_aloud.WAV_PATH.exists():
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "No previous audio clip"})
+                return
+            state = read_aloud.get_playback_state()
+            dur = float(state.get("duration_sec") or 0.0)
+            pos = float(state.get("position_sec") or 0.0)
+            start_sec = pos if (state.get("status") == "paused" and pos < dur - 0.1) else 0.0
+            _start_detached_playback(start_sec, dur, state.get("audio_mtime"))
+            self._send_json(HTTPStatus.OK, build_status_payload())
             return
 
         if route == "api/replay" or route.endswith("/api/replay"):
             if not read_aloud.WAV_PATH.exists():
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "No previous audio clip"})
                 return
-            spawn_detached(["--replay"])
-            self._send_json(HTTPStatus.OK, {"ok": True})
+            state = read_aloud.get_playback_state()
+            _start_detached_playback(0.0, float(state.get("duration_sec") or 0.0), state.get("audio_mtime"))
+            self._send_json(HTTPStatus.OK, build_status_payload())
+            return
+
+        if route == "api/seek" or route.endswith("/api/seek"):
+            if not read_aloud.WAV_PATH.exists():
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "No previous audio clip"})
+                return
+            body = self._read_json_body()
+            state = read_aloud.get_playback_state()
+            dur = float(state.get("duration_sec") or 0.0)
+            if dur <= 0:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "Audio duration unavailable"})
+                return
+
+            pos_val = body.get("position_sec")
+            delta_val = body.get("delta_sec")
+            if isinstance(pos_val, (int, float)) and not isinstance(pos_val, bool):
+                target = max(0.0, min(dur, float(pos_val)))
+            elif isinstance(delta_val, (int, float)) and not isinstance(delta_val, bool):
+                target = max(0.0, min(dur, float(state.get("position_sec") or 0.0) + float(delta_val)))
+            else:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Missing position_sec or delta_sec"})
+                return
+
+            if target >= dur - 0.08:
+                read_aloud.stop_previous_playback(reset_state=False)
+                read_aloud.write_playback_state(
+                    {
+                        "status": "ended",
+                        "pid": None,
+                        "offset_sec": round(dur, 3),
+                        "started_at": None,
+                        "duration_sec": round(dur, 3),
+                        "audio_mtime": state.get("audio_mtime"),
+                    }
+                )
+                self._send_json(HTTPStatus.OK, build_status_payload())
+                return
+
+            autoplay = body.get("autoplay")
+            if isinstance(autoplay, bool):
+                should_play = autoplay
+            else:
+                should_play = state.get("status") != "paused"
+
+            if should_play:
+                _start_detached_playback(target, dur, state.get("audio_mtime"))
+            else:
+                read_aloud.write_playback_state(
+                    {
+                        "status": "paused",
+                        "pid": None,
+                        "offset_sec": round(target, 3),
+                        "started_at": None,
+                        "duration_sec": round(dur, 3),
+                        "audio_mtime": state.get("audio_mtime"),
+                    }
+                )
+            self._send_json(HTTPStatus.OK, build_status_payload())
             return
 
         if route == "api/test" or route.endswith("/api/test"):

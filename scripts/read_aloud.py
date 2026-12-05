@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import ctypes
 from datetime import datetime
 import json
 import os
@@ -15,8 +16,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
+import wave
 
 if sys.platform == "win32":
     import winreg
@@ -26,8 +29,10 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SETTINGS_PATH = PLUGIN_ROOT / "settings.json"
 TEMP_DIR = Path(tempfile.gettempdir())
 WAV_PATH = TEMP_DIR / "agy_read_aloud_last.wav"
+SEEK_WAV_PATH = TEMP_DIR / "agy_read_aloud_seek.wav"
 PID_PATH = TEMP_DIR / "agy_read_aloud.pid"
 STATE_PATH = TEMP_DIR / "agy_read_aloud_state.json"
+PLAYBACK_PATH = TEMP_DIR / "agy_read_aloud_playback.json"
 LOG_PATH = TEMP_DIR / "agy_read_aloud.log"
 
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
@@ -299,7 +304,157 @@ def synthesize_wav(text: str, settings: dict, api_key: str) -> Path:
     raise RuntimeError("Gemini TTS response did not include audio output.")
 
 
-def stop_previous_playback() -> None:
+def is_pid_alive(pid: int) -> bool:
+    """Check whether pid is alive without spawning a subprocess."""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        handle = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return False
+        try:
+            exit_code = ctypes.c_ulong()
+            if ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return exit_code.value == STILL_ACTIVE
+            return False
+        finally:
+            ctypes.windll.kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def get_wav_duration(wav_path: Path) -> float:
+    """Return WAV duration in seconds, or 0.0 when missing or unreadable."""
+    if not wav_path.exists():
+        return 0.0
+    try:
+        with wave.open(str(wav_path), "rb") as wf:
+            framerate = wf.getframerate()
+            if framerate <= 0:
+                return 0.0
+            return wf.getnframes() / float(framerate)
+    except (wave.Error, OSError, EOFError):
+        return 0.0
+
+
+def slice_wav_from_offset(src_path: Path, dst_path: Path, offset_sec: float) -> tuple[Path, float]:
+    """Write a WAV slice starting at offset_sec and return (path_to_play, total_duration)."""
+    try:
+        with wave.open(str(src_path), "rb") as src:
+            nframes = src.getnframes()
+            framerate = src.getframerate()
+            if nframes == 0 or framerate == 0:
+                return src_path, 0.0
+            duration = nframes / float(framerate)
+            clamped = max(0.0, min(float(offset_sec), duration))
+            if clamped <= 0.02:
+                return src_path, duration
+            start_frame = min(nframes, int(round(clamped * framerate)))
+            src.setpos(start_frame)
+            frames = src.readframes(nframes - start_frame)
+            params = src.getparams()
+    except (wave.Error, OSError, EOFError):
+        return src_path, 0.0
+
+    tmp_path = dst_path.with_suffix(".wav.tmp")
+    with wave.open(str(tmp_path), "wb") as dst:
+        dst.setnchannels(params.nchannels)
+        dst.setsampwidth(params.sampwidth)
+        dst.setframerate(params.framerate)
+        dst.writeframes(frames)
+    os.replace(tmp_path, dst_path)
+    return dst_path, duration
+
+
+def write_playback_state(state: dict) -> None:
+    """Persist playback timeline state atomically."""
+    try:
+        tmp_path = PLAYBACK_PATH.with_suffix(".json.tmp")
+        tmp_path.write_text(json.dumps(state), encoding="utf-8")
+        os.replace(tmp_path, PLAYBACK_PATH)
+    except OSError:
+        pass
+
+
+def get_playback_state() -> dict:
+    """Return current playback status, clamped position_sec, duration_sec, and audio_mtime."""
+    if not WAV_PATH.exists():
+        return {"status": "idle", "position_sec": 0.0, "duration_sec": 0.0, "audio_mtime": None}
+
+    try:
+        audio_mtime = round(WAV_PATH.stat().st_mtime, 3)
+    except OSError:
+        return {"status": "idle", "position_sec": 0.0, "duration_sec": 0.0, "audio_mtime": None}
+
+    duration_sec = round(get_wav_duration(WAV_PATH), 3)
+
+    loaded: dict | None = None
+    if PLAYBACK_PATH.exists():
+        try:
+            raw = json.loads(PLAYBACK_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                loaded = raw
+        except Exception:
+            loaded = None
+
+    if not loaded or abs(float(loaded.get("audio_mtime") or 0.0) - audio_mtime) > 0.05:
+        return {"status": "idle", "position_sec": 0.0, "duration_sec": duration_sec, "audio_mtime": audio_mtime}
+
+    active_pid: int | None = None
+    if PID_PATH.exists():
+        try:
+            pid_str = PID_PATH.read_text(encoding="utf-8").strip()
+            if pid_str.isdigit():
+                active_pid = int(pid_str)
+        except OSError:
+            active_pid = None
+    if active_pid is None and isinstance(loaded.get("pid"), int):
+        active_pid = loaded["pid"]
+
+    pid_alive = is_pid_alive(active_pid) if active_pid else False
+    status = loaded.get("status")
+
+    if status == "playing":
+        started_at = loaded.get("started_at")
+        offset_sec = float(loaded.get("offset_sec") or 0.0)
+        now = time.time()
+        recently_spawned = isinstance(started_at, (int, float)) and (now - float(started_at)) <= 0.75
+        elapsed = max(0.0, now - float(started_at)) if isinstance(started_at, (int, float)) else 0.0
+        pos = min(duration_sec, max(0.0, offset_sec + elapsed))
+        if pid_alive or recently_spawned:
+            return {
+                "status": "playing",
+                "position_sec": round(pos, 3),
+                "duration_sec": duration_sec,
+                "audio_mtime": audio_mtime,
+            }
+        ended = duration_sec > 0 and pos >= duration_sec - 0.5
+        return {
+            "status": "ended" if ended else "stopped",
+            "position_sec": round(duration_sec if ended else pos, 3),
+            "duration_sec": duration_sec,
+            "audio_mtime": audio_mtime,
+        }
+
+    if status in ("paused", "stopped", "ended"):
+        offset_sec = float(loaded.get("offset_sec") or 0.0)
+        pos = min(duration_sec, max(0.0, offset_sec))
+        return {
+            "status": status,
+            "position_sec": round(pos, 3),
+            "duration_sec": duration_sec,
+            "audio_mtime": audio_mtime,
+        }
+
+    return {"status": "idle", "position_sec": 0.0, "duration_sec": duration_sec, "audio_mtime": audio_mtime}
+
+
+def stop_previous_playback(reset_state: bool = False) -> None:
     """Terminate any running playback worker and purge active sound."""
     if sys.platform == "win32":
         try:
@@ -333,6 +488,40 @@ def stop_previous_playback() -> None:
         except OSError:
             pass
 
+    if reset_state and WAV_PATH.exists():
+        try:
+            audio_mtime = round(WAV_PATH.stat().st_mtime, 3)
+        except OSError:
+            audio_mtime = None
+        write_playback_state(
+            {
+                "status": "stopped",
+                "pid": None,
+                "offset_sec": 0.0,
+                "started_at": None,
+                "duration_sec": round(get_wav_duration(WAV_PATH), 3),
+                "audio_mtime": audio_mtime,
+            }
+        )
+
+
+def pause_playback() -> dict:
+    """Pause active playback, preserving the current playhead offset."""
+    state = get_playback_state()
+    if state["status"] == "playing":
+        stop_previous_playback(reset_state=False)
+        write_playback_state(
+            {
+                "status": "paused",
+                "pid": None,
+                "offset_sec": state["position_sec"],
+                "started_at": None,
+                "duration_sec": state["duration_sec"],
+                "audio_mtime": state["audio_mtime"],
+            }
+        )
+    return get_playback_state()
+
 
 def _play_audio_file(wav_path: Path) -> None:
     """Play WAV synchronously using the host OS native audio backend."""
@@ -357,15 +546,60 @@ def _play_audio_file(wav_path: Path) -> None:
     log_error("No supported Linux audio player found (install pulseaudio-utils, alsa-utils, or ffmpeg).")
 
 
-def play_wav(wav_path: Path) -> None:
-    """Replace any active speech worker and play wav_path synchronously."""
-    stop_previous_playback()
+def play_wav(wav_path: Path, offset_sec: float = 0.0) -> None:
+    """Replace any active speech worker and play wav_path synchronously from offset_sec."""
+    stop_previous_playback(reset_state=False)
+    duration_sec = round(get_wav_duration(wav_path), 3)
+    try:
+        audio_mtime = round(wav_path.stat().st_mtime, 3) if wav_path.exists() else None
+    except OSError:
+        audio_mtime = None
+
+    start_sec = max(0.0, min(float(offset_sec), duration_sec))
+    if duration_sec > 0 and start_sec >= duration_sec - 0.05:
+        write_playback_state(
+            {
+                "status": "ended",
+                "pid": None,
+                "offset_sec": duration_sec,
+                "started_at": None,
+                "duration_sec": duration_sec,
+                "audio_mtime": audio_mtime,
+            }
+        )
+        return
+
+    if start_sec > 0.02:
+        play_target, _ = slice_wav_from_offset(wav_path, SEEK_WAV_PATH, start_sec)
+    else:
+        play_target = wav_path
+
     try:
         PID_PATH.write_text(str(os.getpid()), encoding="utf-8")
-        _play_audio_file(wav_path)
+        write_playback_state(
+            {
+                "status": "playing",
+                "pid": os.getpid(),
+                "offset_sec": round(start_sec, 3),
+                "started_at": time.time(),
+                "duration_sec": duration_sec,
+                "audio_mtime": audio_mtime,
+            }
+        )
+        _play_audio_file(play_target)
     finally:
         try:
             if PID_PATH.exists() and PID_PATH.read_text(encoding="utf-8").strip() == str(os.getpid()):
+                write_playback_state(
+                    {
+                        "status": "ended",
+                        "pid": None,
+                        "offset_sec": duration_sec,
+                        "started_at": None,
+                        "duration_sec": duration_sec,
+                        "audio_mtime": audio_mtime,
+                    }
+                )
                 PID_PATH.unlink(missing_ok=True)
         except OSError:
             pass
@@ -486,16 +720,29 @@ def main() -> int:
     parser.add_argument("--speak-file", help="Path to UTF-8 text file to speak and delete")
     parser.add_argument("--test", help="Speak a test phrase synchronously")
     parser.add_argument("--replay", action="store_true", help="Replay last synthesized audio")
+    parser.add_argument("--seek", type=float, default=None, help="Play last synthesized audio starting at the given offset in seconds")
+    parser.add_argument("--pause", action="store_true", help="Pause active audio playback and save position")
     parser.add_argument("--stop", action="store_true", help="Stop any active audio playback")
     args = parser.parse_args()
 
     if args.stop:
-        stop_previous_playback()
+        stop_previous_playback(reset_state=True)
         return 0
+
+    if args.pause:
+        pause_playback()
+        return 0
+
+    if args.seek is not None:
+        if WAV_PATH.exists():
+            play_wav(WAV_PATH, offset_sec=args.seek)
+            return 0
+        print("No previous Read Aloud audio file found.", file=sys.stderr)
+        return 1
 
     if args.replay:
         if WAV_PATH.exists():
-            play_wav(WAV_PATH)
+            play_wav(WAV_PATH, offset_sec=0.0)
             return 0
         print("No previous Read Aloud audio file found.", file=sys.stderr)
         return 1
