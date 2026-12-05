@@ -34,8 +34,8 @@ ALLOWED_VOICES = [
 ]
 
 ALLOWED_MODELS = [
-    ("gemini-3.8-flash-lite-tts", "Gemini 3.8 Flash-Lite TTS (Fastest)"),
     ("gemini-3.8-flash-tts", "Gemini 3.8 Flash TTS (Expressive)"),
+    ("gemini-3.8-flash-lite-tts", "Gemini 3.8 Flash-Lite TTS (Fastest)"),
 ]
 
 HTML_PAGE = r"""<!doctype html>
@@ -717,7 +717,7 @@ HTML_PAGE = r"""<!doctype html>
     autoReadToggle.checked = !muted;
 
     voiceSelect.value = s.voice || "Kore";
-    modelSelect.value = s.model || "gemini-3.8-flash-lite-tts";
+    modelSelect.value = s.model || "gemini-3.8-flash-tts";
     ensureOption(maxCharsSelect, String(s.max_chars ?? 900));
     if (!editingStyle) {
       styleInput.value = s.style || "";

@@ -40,7 +40,7 @@ API_REVISION = "2026-05-20"
 
 DEFAULT_SETTINGS = {
     "muted": False,
-    "model": "gemini-3.8-flash-lite-tts",
+    "model": "gemini-3.8-flash-tts",
     "voice": "Kore",
     "style": "natural, warm, clear, and conversational",
     "max_chars": 900,
